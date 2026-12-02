@@ -98,7 +98,7 @@ func (s *Segment) readAt(offset int64) (audit.Event, error) {
 
 // scan replays every record in the segment in order, invoking fn with
 // the event and its byte offset. A truncated trailing record (from a
-// crash mid-write) stops the scan cleanly rather than corrupting state.
+// crash mid-write) is truncated away so later appends stay readable.
 func (s *Segment) scan(fn func(e audit.Event, offset int64) error) error {
 	if _, err := s.file.Seek(0, io.SeekStart); err != nil {
 		return err
@@ -112,7 +112,7 @@ func (s *Segment) scan(fn func(e audit.Event, offset int64) error) error {
 				return nil
 			}
 			if err == io.ErrUnexpectedEOF {
-				return nil // torn header from crash; ignore tail
+				return s.dropTornTail(offset) // torn header from crash
 			}
 			return err
 		}
@@ -120,7 +120,7 @@ func (s *Segment) scan(fn func(e audit.Event, offset int64) error) error {
 		buf := make([]byte, n)
 		if _, err := io.ReadFull(r, buf); err != nil {
 			if err == io.ErrUnexpectedEOF || err == io.EOF {
-				return nil // torn body from crash; ignore tail
+				return s.dropTornTail(offset) // torn body from crash
 			}
 			return err
 		}
@@ -133,6 +133,20 @@ func (s *Segment) scan(fn func(e audit.Event, offset int64) error) error {
 		}
 		offset += int64(recordHeaderLen + n)
 	}
+}
+
+// dropTornTail cuts the file back to the last complete record. Without
+// this, the next append would land after the partial bytes and the
+// following restart would misread them as a record header.
+func (s *Segment) dropTornTail(validEnd int64) error {
+	if err := s.file.Truncate(validEnd); err != nil {
+		return fmt.Errorf("segment %s: truncate torn tail at %d: %w", s.path, validEnd, err)
+	}
+	if err := s.file.Sync(); err != nil {
+		return err
+	}
+	s.size = validEnd
+	return nil
 }
 
 func (s *Segment) close() error {
