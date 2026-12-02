@@ -177,3 +177,52 @@ outer:
 	}
 	return -1
 }
+
+// A crash mid-write leaves a partial record at the end of the last
+// segment. After restart, new events must still be readable and the
+// log must survive a second restart.
+func TestRecoveryAfterTornTail(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed(t, st, 3)
+	st.Close()
+
+	// Simulate a torn write: a full header promising 100 bytes, but only 10 present.
+	seg := filepath.Join(dir, segmentName(0))
+	f, err := os.OpenFile(seg, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Write([]byte{0, 0, 0, 100, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10}); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+
+	st, err = Open(dir, 1<<20)
+	if err != nil {
+		t.Fatalf("reopen after torn tail: %v", err)
+	}
+	if st.Len() != 3 {
+		t.Fatalf("expected 3 events after recovery, got %d", st.Len())
+	}
+	seed(t, st, 2)
+	if res := st.Verify(); !res.OK {
+		t.Fatalf("verify after append: %+v", res)
+	}
+	st.Close()
+
+	st, err = Open(dir, 1<<20)
+	if err != nil {
+		t.Fatalf("second reopen: %v", err)
+	}
+	defer st.Close()
+	if st.Len() != 5 {
+		t.Fatalf("expected 5 events after second reopen, got %d", st.Len())
+	}
+	if res := st.Verify(); !res.OK {
+		t.Fatalf("verify after second reopen: %+v", res)
+	}
+}
