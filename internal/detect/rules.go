@@ -2,6 +2,8 @@ package detect
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 )
 
@@ -121,5 +123,55 @@ func LoadRules(path string) ([]Rule, error) {
 	if err := json.Unmarshal(b, &rules); err != nil {
 		return nil, err
 	}
+	if err := validateRules(rules); err != nil {
+		return nil, fmt.Errorf("invalid rules in %s: %w", path, err)
+	}
 	return rules, nil
+}
+
+// Validate reports problems that would make a rule silently never fire
+// (or fire on every event).
+func (r *Rule) Validate() error {
+	if r.ID == "" {
+		return errors.New("rule has no id")
+	}
+	switch r.Severity {
+	case "low", "medium", "high", "critical":
+	default:
+		return fmt.Errorf("rule %q: unknown severity %q", r.ID, r.Severity)
+	}
+	if len(r.When) == 0 {
+		return fmt.Errorf("rule %q: no conditions, it would match every event", r.ID)
+	}
+	for _, c := range r.When {
+		if c.Field == "" {
+			return fmt.Errorf("rule %q: condition has no field", r.ID)
+		}
+		switch c.Op {
+		case OpEq, OpNeq, OpContains, OpPrefix:
+		default:
+			return fmt.Errorf("rule %q: unknown operator %q", r.ID, c.Op)
+		}
+	}
+	if r.Threshold < 0 || r.WindowSeconds < 0 {
+		return fmt.Errorf("rule %q: threshold and window_seconds must not be negative", r.ID)
+	}
+	if r.Threshold > 0 && r.WindowSeconds == 0 {
+		return fmt.Errorf("rule %q: threshold rules need window_seconds greater than 0", r.ID)
+	}
+	return nil
+}
+
+func validateRules(rules []Rule) error {
+	seen := make(map[string]bool, len(rules))
+	for i := range rules {
+		if err := rules[i].Validate(); err != nil {
+			return err
+		}
+		if seen[rules[i].ID] {
+			return fmt.Errorf("duplicate rule id %q", rules[i].ID)
+		}
+		seen[rules[i].ID] = true
+	}
+	return nil
 }
