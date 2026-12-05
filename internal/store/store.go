@@ -287,6 +287,10 @@ func (s *Store) ProveInclusion(seq uint64) (*merkle.Proof, Checkpoint, error) {
 	if seq > cp.Through {
 		return nil, Checkpoint{}, fmt.Errorf("store: seq %d not covered by checkpoint %d", seq, cp.ID)
 	}
+	if cp.EventCount > uint64(len(s.leafHashes)) {
+		return nil, Checkpoint{}, fmt.Errorf("store: checkpoint %d covers %d events but the log holds only %d (log truncated?)",
+			cp.ID, cp.EventCount, len(s.leafHashes))
+	}
 	tree := merkle.New(s.leafHashes[:cp.EventCount])
 	p, err := tree.Prove(int(seq))
 	if err != nil {
