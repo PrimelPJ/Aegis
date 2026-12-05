@@ -35,7 +35,12 @@ func LoadOrCreate(dir string) (*Identity, error) {
 	privPath := filepath.Join(dir, "signing.key")
 	pubPath := filepath.Join(dir, "signing.pub")
 
-	if b, err := os.ReadFile(privPath); err == nil {
+	b, err := os.ReadFile(privPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		// The key may exist but be unreadable. Never replace it.
+		return nil, err
+	}
+	if err == nil {
 		block, _ := pem.Decode(b)
 		if block == nil || len(block.Bytes) != ed25519.PrivateKeySize {
 			return nil, errors.New("keys: malformed private key file")
