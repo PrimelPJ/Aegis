@@ -226,3 +226,16 @@ func TestRecoveryAfterTornTail(t *testing.T) {
 		t.Fatalf("verify after second reopen: %+v", res)
 	}
 }
+
+func TestProveInclusionErrorsWhenLogShorterThanCheckpoint(t *testing.T) {
+	st, _ := newStore(t)
+	seed(t, st, 5)
+	if _, err := st.Checkpoint(); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a log that lost its tail after the checkpoint was signed.
+	st.leafHashes = st.leafHashes[:3]
+	if _, _, err := st.ProveInclusion(1); err == nil {
+		t.Fatal("expected an error, not a panic or a proof")
+	}
+}
