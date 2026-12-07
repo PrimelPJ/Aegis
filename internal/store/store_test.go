@@ -239,3 +239,34 @@ func TestProveInclusionErrorsWhenLogShorterThanCheckpoint(t *testing.T) {
 		t.Fatal("expected an error, not a panic or a proof")
 	}
 }
+
+func TestCheckpointNotKeptWhenPersistFails(t *testing.T) {
+	st, dir := newStore(t)
+	seed(t, st, 3)
+
+	// A directory where the temp file should go makes the write fail.
+	if err := os.Mkdir(filepath.Join(dir, "checkpoints.json.tmp"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Checkpoint(); err == nil {
+		t.Fatal("expected an error when the checkpoint cannot be saved")
+	}
+	if _, ok := st.LatestCheckpoint(); ok {
+		t.Fatal("a checkpoint that was not saved must not be served from memory")
+	}
+	if _, _, err := st.ProveInclusion(0); err == nil {
+		t.Fatal("proofs must not be issued against an unsaved checkpoint")
+	}
+
+	// After the problem is fixed the next checkpoint gets ID 1, matching disk.
+	if err := os.Remove(filepath.Join(dir, "checkpoints.json.tmp")); err != nil {
+		t.Fatal(err)
+	}
+	cp, err := st.Checkpoint()
+	if err != nil {
+		t.Fatalf("checkpoint after recovery: %v", err)
+	}
+	if cp.ID != 1 {
+		t.Fatalf("expected checkpoint id 1, got %d", cp.ID)
+	}
+}
