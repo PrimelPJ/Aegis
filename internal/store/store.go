@@ -259,6 +259,9 @@ func (s *Store) Checkpoint() (Checkpoint, error) {
 	cp.Signature = s.id.Sign(cp.signedBytes())
 	s.checkpts = append(s.checkpts, cp)
 	if err := s.persistCheckpoints(); err != nil {
+		// Do not keep a checkpoint that is not on disk: it would be served
+		// to clients and used for proofs, then vanish after a restart.
+		s.checkpts = s.checkpts[:len(s.checkpts)-1]
 		return Checkpoint{}, err
 	}
 	return cp, nil
