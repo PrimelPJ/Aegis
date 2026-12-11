@@ -65,7 +65,13 @@ func LoadOrCreate(dir string) (*Identity, error) {
 // LoadPublic reads only the public key, for an independent verifier
 // that must never touch private material.
 func LoadPublic(dir string) (ed25519.PublicKey, error) {
-	b, err := os.ReadFile(filepath.Join(dir, "signing.pub"))
+	return LoadPublicFile(filepath.Join(dir, "signing.pub"))
+}
+
+// LoadPublicFile reads a public key PEM file from an explicit path, so an
+// auditor can pin a key that is kept outside the data directory.
+func LoadPublicFile(path string) (ed25519.PublicKey, error) {
+	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
