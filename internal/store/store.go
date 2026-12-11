@@ -277,6 +277,13 @@ func (s *Store) LatestCheckpoint() (Checkpoint, bool) {
 	return s.checkpts[len(s.checkpts)-1], true
 }
 
+// Checkpoints returns a copy of every signed checkpoint, oldest first.
+func (s *Store) Checkpoints() []Checkpoint {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]Checkpoint(nil), s.checkpts...)
+}
+
 // ProveInclusion returns a Merkle inclusion proof for seq evaluated
 // against the latest checkpoint, so a client can verify membership
 // offline using only the signed root.
