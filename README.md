@@ -23,7 +23,7 @@ The design borrows from production systems: hash chaining as in Git and blockcha
 | A field of a record was modified | SHA-256 hash recomputation | `VerifyChain`, on-disk replay |
 | A record was deleted or reordered | `prev_hash` linkage + strict sequence | `VerifyChain` |
 | A record was inserted into history | broken `prev_hash` of the next event | `VerifyChain` |
-| The whole log was replaced | Ed25519 signature over the Merkle root | checkpoint signature check |
+| The whole log was replaced | Ed25519 signature over the Merkle root | checkpoint signature check against the pinned key (`aegis-verify -pubkey`) |
 | "Is event N really in the signed history?" | Merkle inclusion proof | offline proof verification |
 | Security-relevant patterns (brute force, exfiltration, privilege escalation) | streaming rules engine | detection findings, themselves logged |
 
@@ -95,9 +95,13 @@ curl localhost:8080/v1/alerts
 curl -X POST localhost:8080/v1/checkpoint
 curl localhost:8080/v1/proof/0
 
-# 4. Independently audit the log from disk (shares no state with the server)
-bin/aegis-verify -data ./data -seq 0
+# 4. Independently audit the log from disk (shares no state with the server).
+#    Keep a copy of the public key somewhere the server cannot write, and pin it.
+cp data/keys/signing.pub ~/aegis-signing.pub
+bin/aegis-verify -data ./data -pubkey ~/aegis-signing.pub -seq 0
 ```
+
+`-pubkey` matters: without it, `aegis-verify` can only check each checkpoint against the key stored inside it, so someone who replaces the whole data directory (keys included) and re-signs a rebuilt log would pass. With it, any checkpoint not signed by the pinned key fails as `UNTRUSTED SIGNER`. Every checkpoint is checked, not only the latest.
 
 ---
 
